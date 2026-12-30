@@ -1082,7 +1082,12 @@ bool CScript::_needsAutoReturn() const
         {
             const auto* arg = prev.retvarArgument();
             if (arg && arg->type() == ParseType::Condition)
-                return true; // return is inside a conditional — auto-return still needed
+            {
+                // None (ignored return value) and Start don't make the next command conditional
+                const auto condition = dynamic_cast<const ParseCondition*>(arg)->condition();
+                if (condition != Conditions::None && condition != Conditions::Start)
+                    return true; // return is inside a conditional — auto-return still needed
+            }
         }
     }
 
