@@ -7738,7 +7738,24 @@ bool CScriptParser::_runExpressionList(const ParseExpression* expression, bool t
 			addEndBlock = true;
 	}
 	if (_pendingArrayCond && topLevel && expression != _pendingArrayExpr)
-		_pendingArrayCond = nullptr;   // the statement after the array condition was not a brace: it had no block
+	{
+		// the statement after the array condition was not a brace: it had no block
+		const ParseCondition* arrayCond = _pendingArrayCond;
+		_pendingArrayCond = nullptr;
+
+		// this statement is the body, if it needs more than one command it has to be a block,
+		// otherwise only the first command is skipped, e.g. if ($t[0]) $a = $a + $t[1];
+		if (!expression->condition() && !arrayCond->isBlock() &&
+			arrayCond->condition() != Conditions::While && arrayCond->condition() != Conditions::WhileNot)
+		{
+			size_t bodyStart = _currentScript->functionCount();
+			if (!_runExpressionList(expression, topLevel, previousExpr, isInCondition))
+				return false;
+			if (_currentScript->functionCount() - bodyStart > 1)
+				_currentScript->addEndBlock(true);
+			return true;
+		}
+	}
 	// Cross-line braceless if: when previousExpr is null (new parseLine call) but
 	// the top conditionStack entry is a braceless If, the CURRENT expression is the
 	// single-statement body of that if.  Pop the stale If entry NOW (before any
