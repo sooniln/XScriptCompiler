@@ -7534,6 +7534,9 @@ void CScriptParser::_emitWhileReEval()
 		if (itr->type != ConditionType::While || !itr->whileExpression)
 			continue;
 
+		// a post increment in the body has to be done before the condition is evaluated again
+		_currentScript->flushPostRun();
+
 		// Re-run inline functions that generated $VarGenWhile temp vars
 		_emitWhileReEvalList(itr->whileExpression->list());
 
@@ -7895,7 +7898,9 @@ bool CScriptParser::_runExpressionList(const ParseExpression* expression, bool t
 		// emission — they must not run here at all.
 		// Pre-increment nodes ARE allowed to run here (they go before the while),
 		// but are also stored in whilePostRunNodes for re-emission at continue/end.
-		if (!_conditionStack.empty() && _conditionStack.back().type == ConditionType::While)
+		// Only for the while condition itself, a statement in its body (e.g. $i++;) is not stored.
+		if (!_conditionStack.empty() && _conditionStack.back().type == ConditionType::While &&
+			_conditionStack.back().whileExpression == expression)
 		{
 			if (parse->type() == ParseType::Function)
 			{
