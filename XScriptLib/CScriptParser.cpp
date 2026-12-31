@@ -5141,6 +5141,15 @@ bool CScriptParser::parseLine(size_t linePos, const std::wstring& line)
 				else
 					_currentDataList.push_back(parse);
 
+				// reset the generated variables so we dont have too many created
+				// (not inside a block or before an else, the calls of an else if are done before the opening if)
+				if (_generatedVariables >= 10 && _conditionStack.empty())
+				{
+					const BaseParse* first = _currentDataList.empty() ? nullptr : _currentDataList.front();
+					if (!first || first->type() != ParseType::Keyword || dynamic_cast<const ParseKeyword*>(first)->keyword().compare(0, 4, L"else") != 0)
+						_generatedVariables = 0;
+				}
+
 				bool success = _parseDataList(_currentDataList);
 				if (success)
 				{
@@ -5192,10 +5201,6 @@ bool CScriptParser::parseLine(size_t linePos, const std::wstring& line)
 
 						_currentScript->flushPostRun();
 					}
-
-					// reset the generated variables so we dont have too many created
-					if (_generatedVariables >= 10)
-						_generatedVariables = 0;
 
 					// do any remaining warnings now we have a fully processed list
 					//NOTE: some processing is done while running the command, so we cant check everything until after the commands have been added
@@ -6843,19 +6848,7 @@ bool CScriptParser::_doGlobalFunction(const Function* func, ParseFunction* funct
 		}
 	}
 
-	// When running as an inline function inside an else-if condition expression,
-	// insert BEFORE the opening if block rather than appending after the end block.
-	bool isInsideElseIf = false;
-	if (_isCondition(inlineState) && !_conditionStack.empty() && !functionData->condition())
-	{
-		ConditionType top = _conditionStack.back().type;
-		isInsideElseIf = (top == ConditionType::ElseIf);
-	}
-
-	if (isInsideElseIf)
-		_currentScript->insertFunction(func->id, functionData);
-	else
-		_currentScript->addFunction(func->id, functionData, functionData->isPostRun(), _isInline(inlineState));
+	_currentScript->addFunction(func->id, functionData, functionData->isPostRun(), _isInline(inlineState));
 
 	// if the function has a refobj of null, add a null item — but only
 	// when no object has already been provided by the caller.
@@ -7786,6 +7779,7 @@ bool CScriptParser::_runExpressionList(const ParseExpression* expression, bool t
 				ConditionEntry ce2(ConditionType::ElseIf);
 				ce2.condPtr = cond;
 				_conditionStack.push_back(ce2);
+				_currentScript->startElseIf();
 			}
 		else if (condType == Conditions::Else)
 			{
@@ -7821,6 +7815,7 @@ bool CScriptParser::_runExpressionList(const ParseExpression* expression, bool t
 						ConditionEntry ce2(ConditionType::ElseIf);
 						ce2.condPtr = cond;
 						_conditionStack.push_back(ce2);
+						_currentScript->startElseIf();
 					}
 				else if (cond->condition() == Conditions::Else)
 					{
@@ -7853,6 +7848,8 @@ bool CScriptParser::_runExpressionList(const ParseExpression* expression, bool t
 				{
 					_pendingArrayCond = cond;
 					_pendingArrayExpr = expression;
+					if (cond->condition() == Conditions::ElseIf || cond->condition() == Conditions::ElseIfNot)
+						_currentScript->startElseIf();
 				}
 			}
 		}
@@ -8028,7 +8025,11 @@ bool CScriptParser::_runExpressionList(const ParseExpression* expression, bool t
 					_whileGeneratedVariables = 0;
 
 				if (prevIsWhile)
-					_currentScript->addEndBlock(true);
+				{
+					// make it a block, a while is never closed by a forced end (it would close the block around it)
+					const_cast<ParseCondition*>(prevCond)->setBlock(true);
+					_currentScript->addEndBlock(false);
+				}
 				else if (prevType == Conditions::ElseIf || prevType == Conditions::Else || prevType == Conditions::ElseIfNot)
 					_currentScript->addEndBlock(true);
 				else if (addEndBlock)
@@ -8199,12 +8200,7 @@ bool CScriptParser::_runExpressionList(const ParseExpression* expression, bool t
 		return true;
 
 	if (expression->assignment())
-	{
-		if (isInCondition)
-			_currentScript->insertNewExpression(expression->assignment());
-		else
-			_currentScript->addNewExpression(expression->assignment());
-	}
+		_currentScript->addNewExpression(expression->assignment());
 	else if (expression->condition())
 	{
 		const ParseCondition* cond = dynamic_cast<const ParseCondition*>(expression->condition());
@@ -8301,11 +8297,21 @@ bool CScriptParser::_runExpressionList(const ParseExpression* expression, bool t
 
 	if (addEndBlock && !crossLineBracelessIf)
 	{
+		bool forceEnd = true;
 		if (!_conditionStack.empty())
 		{
 			// If this is a single-line while body, emit the re-eval before the end block.
 			if (_conditionStack.back().type == ConditionType::While)
+			{
 				_emitWhileReEval();
+
+				// make it a block, a while is never closed by a forced end (it would close the block around it)
+				if (_conditionStack.back().condPtr)
+				{
+					const_cast<ParseCondition*>(_conditionStack.back().condPtr)->setBlock(true);
+					forceEnd = false;
+				}
+			}
 
 			_popCondition();
 			bool anyWhile = false;
@@ -8314,7 +8320,7 @@ bool CScriptParser::_runExpressionList(const ParseExpression* expression, bool t
 			if (!anyWhile)
 				_whileGeneratedVariables = 0;
 		}
-		_currentScript->addEndBlock(true);
+		_currentScript->addEndBlock(forceEnd);
 	}
 
 	return true;

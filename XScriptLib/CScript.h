@@ -97,7 +97,9 @@ namespace XScript
 		std::vector<ScriptFunction> _pendingPostRun;
 		int _lastAddedIndex = -1;
 		bool _lastAddedIsPost = false;
-		int _lastInsertPos = -1;
+		int _elseIfStart = -1; // first command of the else if condition being added, -1 when there is none
+		bool _elseIfPendingEnd = false; // _pendingEnd / _forceEnd of the block before the else if
+		bool _elseIfForceEnd = false;
 		bool _pendingEnd = false; // proposed end block — flushed lazily, skipped before else/else-if
 		bool _forceEnd = false; // force end block, even if not strictly necessary (e.g. after return)
 		bool _lastEnsureReturnInserted = false; // set by ensureReturn() — true if a synthetic return(null) was added
@@ -129,8 +131,7 @@ namespace XScript
 		const ScriptFunction* previousFunction();
 		size_t functionCount() const;
 		void duplicateFunction(size_t index);
-		void insertFunction(unsigned int id, const ParseFunction* func); // insert before last if block
-		void insertNewExpression(const ParseVariable* vari); // insert before last if block
+		void startElseIf(); // call before anything of an else if condition is added
 		const std::vector<ScriptFunction>& functions() const;
 		bool isLabelValid(const std::wstring& label) const;
 
@@ -143,6 +144,7 @@ namespace XScript
 
 	private:
 		bool _addEndBlock(bool forceBlock);
+		void _finishElseIf(const ParseCondition* cond); // moves the calls of an else if condition before the opening if
 		bool _needsAutoReturn() const; // shared logic: does the function/script need a synthetic return appended?
 		void _addVariables(const BaseParse* arg);
 		void _simplifyExpression(const BaseParse* parse, std::vector<const BaseParse*>& newArgs);

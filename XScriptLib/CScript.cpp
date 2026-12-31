@@ -92,6 +92,7 @@ void CScript::addVariable(const std::wstring& variable)
 
 void CScript::addNewExpression(const ParseCondition* cond)
 {
+    _finishElseIf(cond);
     if (_pendingEnd)
         _addEndBlock(_forceEnd);
 
@@ -231,6 +232,17 @@ void CScript::addFunctionCondition(const ParseCondition* c)
 {
     if (!lastFunc())
         return;
+    if (_elseIfStart != -1 && !_lastAddedIsPost)
+    {
+        // the function is the condition itself: it stays after the previous block, only what was added before it moves
+        ScriptFunction func = _functions[_lastAddedIndex];
+        _functions.erase(_functions.begin() + _lastAddedIndex);
+        _finishElseIf(c);
+        if (_pendingEnd)
+            _addEndBlock(_forceEnd);
+        _functions.push_back(func);
+        _lastAddedIndex = static_cast<int>(_functions.size() - 1);
+    }
     lastFunc()->retvarID = static_cast<int>(lastFunc()->argumentCount());
     lastFunc()->addArgument(c, ParDef::Unknown);
 }
@@ -352,6 +364,10 @@ void CScript::_addVariables(const BaseParse* arg)
 
 bool CScript::addEndBlock(bool forceBlock)
 {
+    // an else if was started but its condition was never added
+    if (_elseIfStart != -1)
+        return false;
+
     if (_pendingEnd)
         _addEndBlock(_forceEnd);
 
@@ -569,107 +585,71 @@ void CScript::duplicateFunction(size_t index)
         _functions.push_back(_functions[index]);
 }
 
-void CScript::insertFunction(unsigned int id, const ParseFunction* func)
+void CScript::startElseIf()
 {
-    // Find the position of the opening 'if' that starts this if/else-if chain.
-    // Walk backwards past any end blocks and conditions to find the first if
-    // at depth 0 — insert the new function just before it.
-    int insertPos = static_cast<int>(_functions.size()); // fallback: append
-    int depth = 0;
-
-    for (int i = static_cast<int>(_functions.size()) - 1; i >= 0; i--)
-    {
-        if (_functions[i].id == _pScriptData->endCommand())
-        {
-            depth++;
-        }
-        else if (_functions[i].retvarID >= 0)
-        {
-            const BaseParse* arg = _functions[i].retvarArgument();
-            if (arg && arg->type() == ParseType::Condition)
-            {
-                const ParseCondition* cond = dynamic_cast<const ParseCondition*>(arg);
-                if (cond->condition() == Conditions::None)
-                    continue;
-
-                if (depth == 0)
-                {
-                    insertPos = i;
-                    // Keep walking — if this is else/else-if, the opening if
-                    // is further back. Insert must go before the whole chain.
-                    Conditions c = cond->condition();
-                    if (c != Conditions::ElseIf && c != Conditions::ElseIfNot &&
-                        c != Conditions::Else)
-                        break; // found the opening if — done
-                    // else: continue searching (don't decrement depth at 0)
-                }
-                else
-                    depth--;
-            }
-        }
-    }
-
-    ScriptFunction sf(id, func);
-    _functions.insert(_functions.begin() + insertPos, sf);
-    _lastAddedIndex = insertPos;
-    _lastInsertPos = insertPos; // remember for insertNewExpression
-    _lastAddedIsPost = false;
+    // The end of the previous block is held back, so the calls used by the condition
+    // are added in their normal order after it and can be moved in one go.
+    _elseIfStart = static_cast<int>(_functions.size());
+    _elseIfPendingEnd = _pendingEnd;
+    _elseIfForceEnd = _forceEnd;
+    _pendingEnd = false;
+    _forceEnd = false;
 }
 
-void CScript::insertNewExpression(const ParseVariable* vari)
+void CScript::_finishElseIf(const ParseCondition* cond)
 {
-    // Same insert-position logic as insertFunction — find the opening if block
-    int insertPos = static_cast<int>(_functions.size());
-    int depth = 0;
+    if (_elseIfStart == -1 || (cond->condition() != Conditions::ElseIf && cond->condition() != Conditions::ElseIfNot))
+        return;
 
-    for (int i = static_cast<int>(_functions.size()) - 1; i >= 0; i--)
+    // Nothing can be between the blocks of an if / else if chain, so the calls go before the
+    // opening 'if'. Walk back over the blocks of the chain to find it.
+    int insertPos = -1;
+    int depth = 0;
+    bool openBlock = _elseIfPendingEnd; // the block before the else if has no end command yet
+    for (int i = _elseIfStart - 1; i >= 0; i--)
     {
         if (_functions[i].id == _pScriptData->endCommand())
         {
             depth++;
+            continue;
         }
+
+        const BaseParse* arg = nullptr;
+        if (_functions[i].id == _pScriptData->elseCommand())
+            arg = _functions[i].argumentCount() ? _functions[i].firstArg() : nullptr;
         else if (_functions[i].retvarID >= 0)
+            arg = _functions[i].retvarArgument();
+        if (!arg || arg->type() != ParseType::Condition)
+            continue;
+
+        const ParseCondition* c = dynamic_cast<const ParseCondition*>(arg);
+        if (c->condition() == Conditions::None || c->condition() == Conditions::Start)
+            continue;
+
+        if (_functions[i].endBlock != -1)
         {
-            const BaseParse* arg = _functions[i].retvarArgument();
-            if (arg && arg->type() == ParseType::Condition)
-            {
-                const ParseCondition* cond = dynamic_cast<const ParseCondition*>(arg);
-                if (cond->condition() == Conditions::None)
-                    continue;
-                if (depth == 0)
-                {
-                    insertPos = i;
-                    // Keep walking — if this is else/else-if, the opening if
-                    // is further back. Insert must go before the whole chain.
-                    Conditions c = cond->condition();
-                    if (c != Conditions::ElseIf && c != Conditions::ElseIfNot &&
-                        c != Conditions::Else)
-                        break;
-                    // else: continue searching
-                }
-                else
-                    depth--;
-            }
+            depth--;
+            if (openBlock)
+                continue; // a finished block inside the block before the else if
+        }
+        else if (openBlock && depth == 0 && (c->isBlock() || _elseIfForceEnd))
+            openBlock = false;
+        else if (openBlock)
+            continue; // a single line if inside the block before the else if
+
+        if (depth == 0 && c->condition() != Conditions::ElseIf && c->condition() != Conditions::ElseIfNot)
+        {
+            insertPos = i;
+            break;
         }
     }
 
-    // The expressionCommand must come BEFORE the function call that was just
-    // inserted by insertFunction. Use _lastInsertPos which points to where
-    // insertFunction placed the function — insert the expressionCommand there,
-    // pushing the function one position forward.
-    ScriptFunction sf(_pScriptData->expressionCommand(), nullptr);
-    int exprInsertPos = (_lastInsertPos >= 0 && _lastInsertPos < static_cast<int>(_functions.size()))
-        ? _lastInsertPos : insertPos;
-    _functions.insert(_functions.begin() + exprInsertPos, sf);
-    _lastAddedIndex = exprInsertPos;
-    _lastInsertPos = -1; // reset
-    _lastAddedIsPost = false;
+    if (insertPos != -1)
+        std::rotate(_functions.begin() + insertPos, _functions.begin() + _elseIfStart, _functions.end());
 
-    // Configure the inserted entry
-    ScriptFunction& inserted = _functions[exprInsertPos];
-    inserted.retvarID = static_cast<int>(inserted.argumentCount());
-    addVariable(vari->name());
-    inserted.addArgument(vari, ParDef::Var);
+    _pendingEnd = _elseIfPendingEnd;
+    _forceEnd = _elseIfForceEnd;
+    _elseIfStart = -1;
 }
 
 bool CScript::isLabelValid(const std::wstring& label) const
@@ -680,6 +660,10 @@ bool CScript::isLabelValid(const std::wstring& label) const
 
 bool CScript::finalise()
 {
+    // an else if was started but its condition was never added
+    if (_elseIfStart != -1)
+        return false;
+
     // Flush any pending end block that wasn't consumed by else/else-if
     if (_pendingEnd)
         _addEndBlock(_forceEnd);
