@@ -72,6 +72,12 @@ void CScript::setVersion(unsigned int version)
 void CScript::setCommand(unsigned int command)
 {
     _command = command;
+    _commandName.clear();
+}
+
+void CScript::setCommandName(const std::wstring& name)
+{
+    _commandName = name;
 }
 
 void CScript::addVariable(const std::wstring& variable)
@@ -1941,7 +1947,10 @@ bool CScript::save(const std::wstring& file, const std::vector<Function>& functi
     }
 
     // script command
-    out << L"  <sval type=\"int\" val=\"" << _command << L"\"/>" << std::endl;
+    if (_commandName.empty())
+        out << L"  <sval type=\"int\" val=\"" << _command << L"\"/>" << std::endl;
+    else
+        out << L"  <sval type=\"string\" val=\"" << _encodeAttrXml(_commandName) << L"\"/>" << std::endl;
 
     out << L"</sval>" << std::endl;
     out << L"</codearray>" << std::endl;

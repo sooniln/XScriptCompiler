@@ -87,6 +87,7 @@ namespace XScript
 		std::wstring		_description;
 		unsigned int		_version;
 		unsigned int		_command;
+		std::wstring		_commandName; // written as text instead of the number
 
 		const CScriptData* _pScriptData;
 
@@ -110,6 +111,7 @@ namespace XScript
 		void setDescription(const std::wstring& desc);
 		void setVersion(unsigned int version);
 		void setCommand(unsigned int command);
+		void setCommandName(const std::wstring& name);
 
 		void addNewExpression(const ParseVariable* vari);
 		void addNewExpression(const ParseCondition* cond);

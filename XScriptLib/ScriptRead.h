@@ -32,6 +32,7 @@ namespace XScript
 		std::wstring _desc;
 		unsigned int _version;
 		unsigned int _command;
+		std::wstring _commandName; // command stored as text instead of a number
 		unsigned int _engine;
 		std::vector<std::wstring> _variables;
 		std::vector<FunctionData> _commands;

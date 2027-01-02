@@ -159,7 +159,11 @@ bool ScriptRead::write(const std::wstring& outfile)
 		auto cmd = _pData->getCommand(DataTypes::ObjectCommand, _command);
 		if (cmd)
 			out << L"#COMMAND " << cmd->id << std::endl;
+		else // added by a mod, the data file doesn't know its name
+			out << L"#COMMAND " << _command << std::endl;
 	}
+	else if (!_commandName.empty())
+		out << L"#COMMAND \"" << _commandName << L"\"" << std::endl;
 
 	out << std::endl;
 
@@ -1219,9 +1223,12 @@ bool ScriptRead::_readCommandType(rapidxml::xml_node<wchar_t>* node)
 	std::wstring type, value;
 	_readSval(node, type, value);
 
-	if (type != L"int")
-		return false;
+	if (type == L"int")
+		_command = XScript::Utils::toInt(value);
+	else if (type == L"string")
+		_commandName = value;
+	else
+		throw XScript::Exception("Invalid script command found in file");
 
-	_command = XScript::Utils::toInt(value);
 	return true;
 }

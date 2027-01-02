@@ -800,6 +800,8 @@ START $ship->call("plugin.myscript");
 
 These appear before the `function main(...)` declaration.
 
+`#COMMAND` takes a number, the name of a command (`COMMAND_ATTACK`, stored as its number) or text in quotes (`"COMMAND_DOCKAT"`, stored as text).
+
 ### Datatype Hints
 
 ```xscript

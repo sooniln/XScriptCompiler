@@ -2387,6 +2387,11 @@ bool CScriptParser::_parsePreprocessor(std::vector<const BaseParse*>& list)
 					{
 						_currentScript->setCommand(dynamic_cast<const ParseInteger*>(arg)->value());
 					}
+					// some scripts store the command as text, keep it exactly as written
+					else if (arg->type() == ParseType::String)
+					{
+						_currentScript->setCommandName(dynamic_cast<const ParseString*>(arg)->stringData());
+					}
 					else
 					{
 						_addError(ParseErrors::InvalidArgumentDataType, arg);
