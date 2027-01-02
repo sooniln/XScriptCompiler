@@ -1050,7 +1050,7 @@ bool CScriptParser::_findArrays(std::vector<const BaseParse*>& list, bool topLev
 								error = true;
 
 							if (!error)
-								error = !_parseArrays(exprList, false);
+								error = !_findArrays(exprList, false);
 
 							const_cast<ParseExpression*>(expr)->clearList();
 							if (exprList.size() == 1)
@@ -1074,7 +1074,7 @@ bool CScriptParser::_findArrays(std::vector<const BaseParse*>& list, bool topLev
 								error = true;
 
 							if (!error)
-								error = !_parseArrays(exprList, false);
+								error = !_findArrays(exprList, false);
 
 							const_cast<ParseBrackets*>(brackets)->clear();
 							if (exprList.size() == 1)
@@ -1090,7 +1090,13 @@ bool CScriptParser::_findArrays(std::vector<const BaseParse*>& list, bool topLev
 							}
 						}
 						else
-							const_cast<ParseArguments*>(func->arguments())->addParse(const_cast<BaseParse*>(p));
+						{
+							// a call used as an argument can have array reads in its own arguments
+							std::vector<const BaseParse*> argItems(1, p);
+							if (!error)
+								error = !_findArrays(argItems, false);
+							const_cast<ParseArguments*>(func->arguments())->addParse(const_cast<BaseParse*>(argItems.front()));
+						}
 					}
 				}
 			}
@@ -5353,6 +5359,17 @@ bool CScriptParser::_checkExpressionValidity(const std::vector<const BaseParse*>
 		const BaseParse* parse = *itr;
 		if (!_checkExpressionValidity(parse))
 			return false;
+
+		// every [ ] has been replaced with an array by now, one that is left would be written as an invalid value
+		if (parse->type() == ParseType::Symbol)
+		{
+			const ParseSymbol* sym = dynamic_cast<const ParseSymbol*>(parse);
+			if (sym->symbol() == SymbolType::OpenArray || sym->symbol() == SymbolType::CloseArray)
+			{
+				_addError(ParseErrors::InvalidArray, parse);
+				return false;
+			}
+		}
 
 		if (previous && previous->type() == ParseType::Brackets && parse->type() == ParseType::Brackets)
 		{
