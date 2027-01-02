@@ -1432,15 +1432,9 @@ bool CScript::save(const std::wstring& file, const std::vector<Function>& functi
     out << L"<script>" << std::endl;
 
     std::wstring name = file;
-    size_t pos = name.find_last_of(L'\\');
+    size_t pos = name.find_last_of(L"/\\");
     if (pos != std::wstring::npos)
         name = name.substr(pos + 1);
-    else
-    {
-        pos = name.find_last_of(L'/');
-        if (pos != std::wstring::npos)
-            name = name.substr(pos + 1);
-    }
     pos = name.find_last_of(L'.');
     if (pos != std::wstring::npos)
         name = name.substr(0, pos);
