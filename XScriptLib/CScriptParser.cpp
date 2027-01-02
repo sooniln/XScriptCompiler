@@ -7581,6 +7581,12 @@ void CScriptParser::_emitWhileReEvalList(const std::vector<const BaseParse*>& li
 			{
 				_runParse(item, nullptr, nullptr, false, InlineState::Inline);
 			}
+			else if (fn->arguments())
+			{
+				// The function is the loop condition itself, its calculated arguments come before it
+				for (const BaseParse* arg : fn->arguments()->constList())
+					_runParse(arg, nullptr, nullptr, false, InlineState::Inline);
+			}
 		}
 		else if (item->type() == ParseType::Property ||
 			item->type() == ParseType::Array)
@@ -7830,11 +7836,10 @@ bool CScriptParser::_runExpressionList(const ParseExpression* expression, bool t
 					}
 				else if (cond->condition() == Conditions::While || cond->condition() == Conditions::WhileNot)
 					{
-						// while (func()): the function is the loop condition itself, so there is
-						// nothing to re-evaluate at the end (no whileExpression), but the loop must
-						// still be on the stack so break/continue find it and its closing brace
-						// pops the right entry.
-						ConditionEntry ceWhile(ConditionType::While);
+						// while (func()): the function is the loop condition itself, only its
+						// arguments have to be re-evaluated at the end. The loop must be on the
+						// stack so break/continue find it and its closing brace pops the right entry.
+						ConditionEntry ceWhile(ConditionType::While, expression);
 						ceWhile.condPtr = cond;
 						_conditionStack.push_back(ceWhile);
 					}
